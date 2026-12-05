@@ -209,11 +209,11 @@ for (let yearGanji = 0; yearGanji < 60; yearGanji += 1) {
     }
   });
 }
-// 일간 무(戊)·시지 진(辰) → 시주 병진(丙辰): 화면에서 실제로 고를 수 있어야 하는 대표 조합
-const wuYinDay = ganjiIndex(4, 2);
-const bingJinHour = ganjiIndex(2, 4);
-if (!hourPillarOptions(wuYinDay).includes(bingJinHour)) {
-  optionErrors.push('무인일 시주 후보에 병진이 없음');
+// 일간 경(庚)·시지 오(午) → 시주 임오(壬午): 화면에서 실제로 고를 수 있어야 하는 대표 조합
+const gyeongJinDay = ganjiIndex(6, 4);
+const imOHour = ganjiIndex(8, 6);
+if (!hourPillarOptions(gyeongJinDay).includes(imOHour)) {
+  optionErrors.push('경진일 시주 후보에 임오가 없음');
 }
 console.log(`[후보] 오서둔·오호둔 120조합 + 대표 조합 확인, 불일치 ${optionErrors.length}건`);
 for (const line of optionErrors.slice(0, 10)) console.log(' ', line);
