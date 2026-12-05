@@ -556,7 +556,8 @@ function buildResultText(
 ): string {
   const lines = hits.map((hit, index) => {
     const { solar, lunar, hourBranch } = hit;
-    const solarTime = hourBranch === null ? null : HOUR_REPRESENTATIVE_TIMES[hourBranch];
+    const solarTime =
+      hourBranch === null ? null : (hit.timeLabel ?? HOUR_REPRESENTATIVE_TIMES[hourBranch]);
     const correctedTime =
       solarTime === null ? null : shiftTimeLabel(solarTime, KST_CORRECTION_MINUTES);
     const lunarText = lunar

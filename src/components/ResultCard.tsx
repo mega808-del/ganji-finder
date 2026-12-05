@@ -28,7 +28,8 @@ export function ResultCard({
   defaultManseOpen?: boolean;
 }) {
   const { solar, lunar, hourBranch, pillars } = hit;
-  const solarTime = hourBranch === null ? null : HOUR_REPRESENTATIVE_TIMES[hourBranch];
+  const solarTime =
+    hourBranch === null ? null : (hit.timeLabel ?? HOUR_REPRESENTATIVE_TIMES[hourBranch]);
   const correctedTime = solarTime === null ? null : shiftTimeLabel(solarTime, KST_CORRECTION_MINUTES);
   const dayStem = pillars.day % 10;
   const gods = [pillars.year, pillars.month, pillars.day, pillars.hour].map((ganji, index) => {

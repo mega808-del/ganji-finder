@@ -8,7 +8,15 @@
  *  - 일주(日柱): 자정(00:00)에 바뀐다 (야자시설)
  *  - 시주(時柱): 2시간 단위 12시지(-30분 보정), 자시는 23:30~01:29
  */
-import { firstMonthStem, ganjiIndex, hourBranchOf, hourPillarIndex, mod } from './ganji';
+import {
+  HOUR_CLOCK_RANGES,
+  HOUR_REPRESENTATIVE_TIMES,
+  firstMonthStem,
+  ganjiIndex,
+  hourBranchOf,
+  hourPillarIndex,
+  mod,
+} from './ganji';
 import { getYearTerms } from './solar-terms';
 import { solarToLunar, type LunarDate } from './lunar';
 
@@ -159,14 +167,19 @@ export interface SearchHit {
   /** null 이면 시간 무관 */
   hourBranch: number | null;
   hourGanji: number | null;
+  /** 사주를 판정한 시각 'HH:MM'(보정 전 시계) — 시지를 모르면 null */
+  timeLabel: string | null;
   pillars: { year: number; month: number; day: number; hour: number | null };
 }
 
 /**
  * 년·월·일(·시) 간지가 모두 일치하는 양력 날짜를 [startYear, endYear] 에서 찾는다.
  *
- * 하루 단위로 순회하며 입춘·절입 시각까지 비교하므로, 절입 직후/직전 출생도
- * 정확히 해당 월건으로 분류된다. 시주를 모르면 그 날짜 전체를 결과로 돌려준다.
+ * 하루를 한 시각으로만 판정하면, 절입·입춘 당일에는 같은 날짜라도 시각에 따라
+ * 월건·세수가 달라지므로 절입 직전(또는 직후) 출생의 날짜를 찾지 못한다.
+ * 그래서 시지의 대표 시각에서 먼저 확인하고, 그 시지 안에서 월건이 바뀌는 날
+ * (시지가 절입을 걸치는 날)에는 시지의 양 끝 시각도 함께 확인한다.
+ * 시주를 모르면 하루의 이른 시각과 늦은 시각을 본다.
  */
 export function reverseSearch(query: SearchQuery): SearchHit[] {
   const { yearPillar, monthPillar, dayPillar, hourPillar } = query;
@@ -176,28 +189,29 @@ export function reverseSearch(query: SearchQuery): SearchHit[] {
   const startMs = Date.UTC(query.startYear, 0, 1) - KST_OFFSET_MS;
   const endMs = Date.UTC(query.endYear, 11, 31) - KST_OFFSET_MS;
 
+  // 먼저 볼 시각: 시주를 알면 그 시지의 대표 시각, 모르면 정오
+  const midMinutes = hourPillar === null ? 12 * 60 : hourSampleMinutes(hourPillar % 12);
+  // 대표 시각이 맞지 않을 때 더 볼 시각: 시지의 양 끝 / 시간 모름이면 이른 시각과 늦은 시각
+  const edgeMinutes =
+    hourPillar === null ? [30, 23 * 60 + 30] : hourWindowEdges(hourPillar % 12);
+  const hourBranch = hourPillar === null ? null : hourPillar % 12;
+
   for (let dayStart = startMs; dayStart <= endMs; dayStart += DAY_MS) {
-    // 정오 기준으로 사주를 계산해 자정/절입 경계에서의 모호함을 피한다
-    const noon = dayStart + 12 * HOUR_MS;
-    const pillars = pillarsAt(noon);
+    const mid = pillarsAt(dayStart + midMinutes * 60_000);
+    // 일주는 자정에만 바뀌므로, 날짜가 아니면 더 볼 필요가 없다
+    if (mid.dayGanji !== dayPillar) continue;
 
-    if (pillars.yearGanji !== yearPillar) continue;
-    if (pillars.monthGanji !== monthPillar) continue;
-    if (pillars.dayGanji !== dayPillar) continue;
+    for (const minutes of [midMinutes, ...edgeMinutes]) {
+      const pillars = minutes === midMinutes ? mid : pillarsAt(dayStart + minutes * 60_000);
 
-    const parts = kstParts(dayStart);
-    const dayStem = pillars.dayGanji % 10;
+      if (pillars.yearGanji !== yearPillar) continue;
+      if (pillars.monthGanji !== monthPillar) continue;
+      if (pillars.dayGanji !== dayPillar) continue;
+      if (hourPillar !== null && pillars.hourGanji !== hourPillar) continue;
 
-    // 시주가 주어졌으면 그 시지 하나만, 모르면 하루 전체
-    let branches: (number | null)[] = [null];
-    if (hourPillar !== null) {
-      const targetBranch = hourPillar % 12;
-      const targetStem = hourPillar % 10;
-      const matches = mod(dayStem * 2 + targetBranch, 10) === targetStem;
-      branches = matches ? [targetBranch] : [];
-    }
+      const parts = kstParts(dayStart);
+      const dayStem = pillars.dayGanji % 10;
 
-    for (const branch of branches) {
       hits.push({
         solar: {
           year: parts.year,
@@ -206,19 +220,46 @@ export function reverseSearch(query: SearchQuery): SearchHit[] {
           weekday: parts.weekday,
         },
         lunar: solarToLunar(parts.year, parts.month, parts.day),
-        hourBranch: branch,
-        hourGanji: branch === null ? null : hourPillarIndex(dayStem, branch),
+        hourBranch,
+        hourGanji: hourBranch === null ? null : hourPillarIndex(dayStem, hourBranch),
+        timeLabel: hourBranch === null ? null : minutesToLabel(minutes),
         pillars: {
           year: pillars.yearGanji,
           month: pillars.monthGanji,
           day: pillars.dayGanji,
-          hour: branch === null ? null : hourPillarIndex(dayStem, branch),
+          hour: hourBranch === null ? null : hourPillarIndex(dayStem, hourBranch),
         },
       });
+      break; // 한 날짜는 한 번만
     }
   }
 
   return hits;
+}
+
+/** 시지 대표 시각(보정 전 시계)의 하루 중 경과 분 — 예: 진시 08:30 → 510 */
+function hourSampleMinutes(branch: number): number {
+  return timeToMinutes(HOUR_REPRESENTATIVE_TIMES[mod(branch, 12)]);
+}
+
+/**
+ * 시지의 양 끝 시각(보정 전 시계, 하루 중 경과 분) — 절입이 시지 안에 걸친 날에만 쓰인다.
+ * 자시(23:30~01:29)는 자정을 걸치므로 같은 날짜 안의 두 끝인 00:30 과 23:50 을 본다.
+ */
+function hourWindowEdges(branch: number): number[] {
+  const index = mod(branch, 12);
+  if (index === 0) return [30, 23 * 60 + 50];
+  const [start, end] = HOUR_CLOCK_RANGES[index].split('~').map(timeToMinutes);
+  return [start + 2, end - 2];
+}
+
+function timeToMinutes(time: string): number {
+  const [hour, minute] = time.split(':').map(Number);
+  return hour * 60 + minute;
+}
+
+function minutesToLabel(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
 /**

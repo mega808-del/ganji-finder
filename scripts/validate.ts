@@ -264,6 +264,73 @@ console.log(
     .join(', ')}`,
 );
 
+/* 4-1. 절입 당일·자시 걸침 — 그 시각의 사주로 역산하면 그 날짜를 찾아야 한다 */
+const termErrors: string[] = [];
+for (const [year, termIndex, deltaHours] of [
+  [1990, 2, -2], // 입춘 2시간 전 (세수·월건이 바뀌기 전)
+  [1990, 2, 2], // 입춘 2시간 후
+  [2024, 16, -2], // 백로 2시간 전
+  [2024, 16, 2], // 백로 2시간 후
+] as [number, number, number][]) {
+  const t = getYearTerms(year)[termIndex] + deltaHours * 3_600_000;
+  const parts = kstParts(t);
+  const p = pillarsAt(t);
+  const found = reverseSearch({
+    yearPillar: p.yearGanji,
+    monthPillar: p.monthGanji,
+    dayPillar: p.dayGanji,
+    hourPillar: p.hourGanji,
+    startYear: parts.year - 1,
+    endYear: parts.year + 1,
+  }).some(
+    (hit) =>
+      hit.solar.year === parts.year && hit.solar.month === parts.month && hit.solar.day === parts.day,
+  );
+  if (!found) {
+    termErrors.push(
+      `절입 경계 ${parts.year}-${parts.month}-${parts.day} ${parts.hour}시 ${STEMS[p.hourGanji % 10]}${BRANCHES[p.hourGanji % 12]} 역산 누락`,
+    );
+  }
+}
+// 시주를 알 때 결과 시각은 그 시지 구간 안에 있어야 한다
+const sampleQuery = {
+  yearPillar: ganjiIndex(6, 6), // 경오
+  monthPillar: ganjiIndex(7, 5), // 신사
+  dayPillar: ganjiIndex(6, 4), // 경진
+  hourPillar: ganjiIndex(8, 6), // 임오
+  startYear: 1900,
+  endYear: 2090,
+};
+const hourHit = reverseSearch(sampleQuery);
+if (hourHit.length === 0) termErrors.push('시주 포함 역산 결과 없음');
+for (const hit of hourHit) {
+  if (hit.timeLabel === null) {
+    termErrors.push(`시주를 알았는데 판정 시각이 비어 있음 (${hit.solar.year})`);
+    continue;
+  }
+  const [labelHour, labelMinute] = hit.timeLabel.split(':').map(Number);
+  if (hourBranchOf(labelHour, labelMinute) !== hit.hourBranch) {
+    termErrors.push(
+      `판정 시각 ${hit.timeLabel} 이 ${BRANCHES[hit.hourBranch ?? 0]}시 구간이 아님`,
+    );
+  }
+  const pillars = pillarsAt(
+    Date.UTC(hit.solar.year, hit.solar.month - 1, hit.solar.day, labelHour, labelMinute) - KST,
+  );
+  if (
+    pillars.yearGanji !== sampleQuery.yearPillar ||
+    pillars.monthGanji !== sampleQuery.monthPillar ||
+    pillars.dayGanji !== sampleQuery.dayPillar ||
+    pillars.hourGanji !== sampleQuery.hourPillar
+  ) {
+    termErrors.push(`결과 카드 ${hit.solar.year}-${hit.solar.month}-${hit.solar.day} 재계산 불일치`);
+  }
+}
+console.log(
+  `[절입] 경계 4건 + 시지 구간 ${hourHit.length}건 확인, 불일치 ${termErrors.length}건`,
+);
+for (const line of termErrors.slice(0, 10)) console.log(' ', line);
+
 /* 5. 만세력 확장 검증 — 지장간 · 12운성 · 십성 · 대운수 · 세운 · 시간 모름 */
 const manseErrors: string[] = [];
 function expect(ok: boolean, message: string) {
@@ -469,6 +536,7 @@ if (
   godErrors.length > 0 ||
   rangeErrors.length > 0 ||
   optionErrors.length > 0 ||
+  termErrors.length > 0 ||
   bad.length > 0 ||
   manseErrors.length > 0 ||
   !lunarOk ||
