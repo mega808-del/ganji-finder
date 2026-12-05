@@ -14,6 +14,7 @@ import {
   STEMS,
   ganjiIndex,
   hourBranchOf,
+  isRealGanji,
   mod,
   tenGodName,
 } from '../src/lib/ganji';
@@ -25,7 +26,7 @@ import {
   twelveStage,
   yearGanji,
 } from '../src/lib/manse';
-import { kstParts, pillarsAt, reverseSearch } from '../src/lib/saju';
+import { kstParts, pillarsAt, reverseSearch, hourPillarOptions, isMonthPillarPossible, monthPillarOptions } from '../src/lib/saju';
 import { getYearTerms } from '../src/lib/solar-terms';
 
 const KST = 9 * 3_600_000;
@@ -180,6 +181,42 @@ const rangeErrors = expectedRanges
   .filter((line): line is string => line !== null);
 console.log(`[구간] 전통 12지지 ${expectedRanges.length}건 확인, 불일치 ${rangeErrors.length}건`);
 for (const line of rangeErrors) console.log(' ', line);
+
+/* 2-4. 오서둔(시주)·오호둔(월주) 후보 목록 — 60갑자 전체에서 12개가 모두 실재하고 지지가 맞는지 */
+const optionErrors: string[] = [];
+for (let dayGanji = 0; dayGanji < 60; dayGanji += 1) {
+  const hours = hourPillarOptions(dayGanji);
+  if (hours.length !== 12 || new Set(hours).size !== 12) {
+    optionErrors.push(`오서둔 ${STEMS[dayGanji % 10]}${BRANCHES[dayGanji % 12]} 시주 후보 ${hours.length}개`);
+  }
+  hours.forEach((hourGanji, branch) => {
+    if (hourGanji < 0 || hourGanji % 12 !== branch) {
+      optionErrors.push(`오서둔 ${STEMS[dayGanji % 10]}${BRANCHES[dayGanji % 12]} ${BRANCHES[branch]}시 = ${hourGanji}`);
+    }
+    if (!isRealGanji(hourGanji % 10, branch)) {
+      optionErrors.push(`오서둔 실재하지 않는 간지 ${hourGanji}`);
+    }
+  });
+}
+for (let yearGanji = 0; yearGanji < 60; yearGanji += 1) {
+  const months = monthPillarOptions(yearGanji);
+  if (months.length !== 12 || new Set(months).size !== 12) {
+    optionErrors.push(`오호둔 ${STEMS[yearGanji % 10]}${BRANCHES[yearGanji % 12]} 월주 후보 ${months.length}개`);
+  }
+  months.forEach((monthGanji, slot) => {
+    if (!isMonthPillarPossible(yearGanji, monthGanji)) {
+      optionErrors.push(`오호둔 ${STEMS[yearGanji % 10]}년 ${slot}번째 월주 ${monthGanji} 불일치`);
+    }
+  });
+}
+// 일간 무(戊)·시지 진(辰) → 시주 병진(丙辰): 화면에서 실제로 고를 수 있어야 하는 대표 조합
+const wuYinDay = ganjiIndex(4, 2);
+const bingJinHour = ganjiIndex(2, 4);
+if (!hourPillarOptions(wuYinDay).includes(bingJinHour)) {
+  optionErrors.push('무인일 시주 후보에 병진이 없음');
+}
+console.log(`[후보] 오서둔·오호둔 120조합 + 대표 조합 확인, 불일치 ${optionErrors.length}건`);
+for (const line of optionErrors.slice(0, 10)) console.log(' ', line);
 
 /* 3. 음력 변환 (평달 / 윤달) */
 const plain = solarToLunar(1990, 5, 15);
@@ -431,6 +468,7 @@ if (
   boundaryErrors.length > 0 ||
   godErrors.length > 0 ||
   rangeErrors.length > 0 ||
+  optionErrors.length > 0 ||
   bad.length > 0 ||
   manseErrors.length > 0 ||
   !lunarOk ||

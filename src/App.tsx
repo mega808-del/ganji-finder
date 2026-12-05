@@ -76,6 +76,12 @@ export default function App() {
     return undefined;
   }
 
+  /** 입력이 바뀌면 지난 역산 결과는 더 이상 그 입력의 결과가 아니므로 지운다 */
+  function invalidateResults() {
+    setHits(null);
+    setCopied(false);
+  }
+
   /** 간지 확정 — 상위 주가 바뀌면 규칙에 어긋나는 하위 주는 비운다 */
   function confirmPillar(key: PillarKey, ganji: number) {
     setSelection((current) => {
@@ -92,8 +98,11 @@ export default function App() {
       }
       return next;
     });
+    // 시주를 직접 골랐으면 '태어난 시간 모름'은 자동으로 해제한다
+    if (key === 'hour') setHourUnknown(false);
     setOpenPillar(null);
     setPalzaError(null);
+    invalidateResults();
   }
 
   /** 방법 2 — 한글(또는 한자) 8글자 팔자 문자열을 네 주로 변환 */
@@ -116,7 +125,7 @@ export default function App() {
     setHourUnknown(false);
     setError(null);
     setPalzaError(null);
-    setHits(null);
+    invalidateResults();
   }
 
   function run() {
@@ -218,7 +227,10 @@ export default function App() {
               <select
                 className="field3d px-2 py-3 text-base"
                 value={startYear}
-                onChange={(event) => setStartYear(Number(event.target.value))}
+                onChange={(event) => {
+                  setStartYear(Number(event.target.value));
+                  invalidateResults();
+                }}
               >
                 {YEARS.map((year) => (
                   <option key={year} value={year}>
@@ -233,7 +245,10 @@ export default function App() {
               <select
                 className="field3d px-2 py-3 text-base"
                 value={endYear}
-                onChange={(event) => setEndYear(Number(event.target.value))}
+                onChange={(event) => {
+                  setEndYear(Number(event.target.value));
+                  invalidateResults();
+                }}
               >
                 {YEARS.map((year) => (
                   <option key={year} value={year}>
@@ -318,7 +333,10 @@ export default function App() {
           type="button"
           role="switch"
           aria-checked={hourUnknown}
-          onClick={() => setHourUnknown((current) => !current)}
+          onClick={() => {
+            setHourUnknown((current) => !current);
+            invalidateResults();
+          }}
           className={`switch3d mt-2 ${hourUnknown ? 'is-on' : ''}`}
         >
           <span className="switch3d__track">
@@ -333,6 +351,11 @@ export default function App() {
             {hourUnknown ? '시주 무관' : '시주 사용'}
           </span>
         </button>
+        {hourUnknown && (
+          <p className="mt-1.5 text-[10px] font-semibold leading-relaxed text-white/50">
+            시주를 직접 고르면 이 설정은 자동으로 꺼집니다.
+          </p>
+        )}
 
         {/* 방법 2 — 팔자 문자열 직접 입력 */}
         <div className="card mt-3 p-3">
@@ -429,6 +452,9 @@ export default function App() {
 
       <p className="mt-8 text-center text-[11px] leading-relaxed text-slate-600">
         24절기 기준 세수·월건 · 한국 표준시(-30분 보정) 적용 · 일주는 자정(00:00) 경계 · 음력은 한국천문연구원 기준
+      </p>
+      <p className="mt-1.5 text-center text-[10px] font-semibold tracking-[0.08em] text-slate-700">
+        빌드 {__BUILD_ID__}
       </p>
 
       {/* 하단 고정 실행 바 */}
