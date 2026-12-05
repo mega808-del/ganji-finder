@@ -12,12 +12,21 @@ import {
 } from '../lib/ganji';
 import type { SearchHit } from '../lib/saju';
 import { GanjiGlyphs } from './GanjiGlyphs';
+import { MansePanel } from './MansePanel';
 
 /**
  * 역산 결과 한 건 — 만세력과 같은 순서로 성별·양력·음력·보정 시각·사주를 표시한다.
  * 시주는 지지 구간의 대표 시각을 쓰므로 (양)이 그 시각, (정)이 -30분 보정 시각이다.
  */
-export function ResultCard({ hit, gender }: { hit: SearchHit; gender: Gender }) {
+export function ResultCard({
+  hit,
+  gender,
+  defaultManseOpen = false,
+}: {
+  hit: SearchHit;
+  gender: Gender;
+  defaultManseOpen?: boolean;
+}) {
   const { solar, lunar, hourBranch, pillars } = hit;
   const solarTime = hourBranch === null ? null : HOUR_REPRESENTATIVE_TIMES[hourBranch];
   const correctedTime = solarTime === null ? null : shiftTimeLabel(solarTime, KST_CORRECTION_MINUTES);
@@ -124,6 +133,9 @@ export function ResultCard({ hit, gender }: { hit: SearchHit; gender: Gender }) 
           )}
         </div>
       </div>
+
+      {/* 만세력 표(지장간·십성·12운성) · 10대운 · 세운 */}
+      <MansePanel hit={hit} gender={gender} defaultOpen={defaultManseOpen} />
     </article>
   );
 }

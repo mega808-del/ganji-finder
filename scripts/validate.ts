@@ -18,6 +18,13 @@ import {
   tenGodName,
 } from '../src/lib/ganji';
 import { solarToLunar } from '../src/lib/lunar';
+import {
+  BRANCH_MAIN_STEM,
+  HIDDEN_STEMS,
+  buildManse,
+  twelveStage,
+  yearGanji,
+} from '../src/lib/manse';
 import { kstParts, pillarsAt, reverseSearch } from '../src/lib/saju';
 import { getYearTerms } from '../src/lib/solar-terms';
 
@@ -220,12 +227,212 @@ console.log(
     .join(', ')}`,
 );
 
+/* 5. 만세력 확장 검증 — 지장간 · 12운성 · 십성 · 대운수 · 세운 · 시간 모름 */
+const manseErrors: string[] = [];
+function expect(ok: boolean, message: string) {
+  if (!ok) manseErrors.push(message);
+}
+
+// 5-1. 지장간 — 지지 12개의 개수와 본기(마지막 글자)
+const hiddenCounts = [2, 3, 3, 2, 3, 3, 3, 3, 3, 2, 3, 3];
+const mainStems = [9, 5, 0, 1, 4, 2, 3, 5, 6, 7, 4, 8];
+HIDDEN_STEMS.forEach((stems, branch) => {
+  expect(
+    stems.length === hiddenCounts[branch],
+    `지장간 ${BRANCHES[branch]}: ${stems.length}개 (기대 ${hiddenCounts[branch]}개)`,
+  );
+  expect(
+    stems[stems.length - 1] === mainStems[branch],
+    `지장간 본기 ${BRANCHES[branch]}: ${STEMS[stems[stems.length - 1]]} (기대 ${STEMS[mainStems[branch]]})`,
+  );
+  expect(BRANCH_MAIN_STEM[branch] === mainStems[branch], `본기 지수 ${BRANCHES[branch]} 불일치`);
+});
+
+// 5-2. 12운성 — 장생 자리와 양간 순행·음간 역행
+const stageSamples: [number, number, string][] = [
+  [0, 11, '장생'],
+  [0, 2, '건록'],
+  [0, 6, '사'],
+  [1, 6, '장생'],
+  [1, 2, '제왕'],
+  [2, 2, '장생'],
+  [3, 9, '장생'],
+  [4, 2, '장생'],
+  [5, 9, '장생'],
+  [6, 5, '장생'],
+  [7, 0, '장생'],
+  [8, 8, '장생'],
+  [9, 3, '장생'],
+];
+for (const [stem, branch, expected] of stageSamples) {
+  const actual = twelveStage(stem, branch);
+  expect(actual === expected, `12운성 ${STEMS[stem]}·${BRANCHES[branch]} = ${actual} (기대 ${expected})`);
+}
+
+// 5-3. 십성 — 갑일간 기준 10천간
+const sipExpected = ['비견', '겁재', '식신', '상관', '편재', '정재', '편관', '정관', '편인', '정인'];
+sipExpected.forEach((expected, stem) => {
+  const actual = tenGodName(0, stem);
+  expect(actual === expected, `십성 갑일간·${STEMS[stem]} = ${actual} (기대 ${expected})`);
+});
+
+// 5-4. 역산 결과에서 대운·세운을 만든다 (더미 팔자 경오·신사·경진·임오)
+const manseQuery = {
+  yearPillar: ganjiIndex(6, 6),
+  monthPillar: ganjiIndex(7, 5),
+  dayPillar: ganjiIndex(6, 4),
+  hourPillar: ganjiIndex(8, 6),
+  startYear: 1900,
+  endYear: 2090,
+};
+const manseHits = reverseSearch(manseQuery);
+expect(manseHits.length > 0, '역산 결과 없음 — 대운·세운 검증 불가');
+
+if (manseHits.length > 0) {
+  const hit = manseHits[0];
+  const nowYear = 2026;
+  const manse = buildManse(hit, '여', nowYear);
+  const dw = manse.daewoon;
+
+  // 5-5. 4주 표 — 시·일·월·년 순서와 값
+  expect(
+    manse.columns.map((column) => column.label).join(',') === '시주,일주,월주,년주',
+    `표 열 순서: ${manse.columns.map((column) => column.label).join(',')}`,
+  );
+  expect(manse.columns[0].ganji === hit.pillars.hour, '시주 열 간지 불일치');
+  expect(manse.columns[1].ganji === hit.pillars.day, '일주 열 간지 불일치');
+  expect(manse.columns[2].ganji === hit.pillars.month, '월주 열 간지 불일치');
+  expect(manse.columns[3].ganji === hit.pillars.year, '년주 열 간지 불일치');
+  expect(manse.columns[1].stemGod === '일간', '일주 천간 십성은 일간이어야 한다');
+
+  const dayStem = hit.pillars.day % 10;
+  for (const column of manse.columns) {
+    if (column.ganji === null) continue;
+    const branch = column.ganji % 12;
+    expect(
+      column.bong === twelveStage(dayStem, branch),
+      `${column.label} 봉 12운성 불일치`,
+    );
+    expect(
+      column.geo === twelveStage(column.ganji % 10, branch),
+      `${column.label} 거 12운성 불일치`,
+    );
+    expect(
+      column.branchGod === tenGodName(dayStem, BRANCH_MAIN_STEM[branch]),
+      `${column.label} 지지 본기 십성 불일치`,
+    );
+    expect(
+      column.hidden.length === HIDDEN_STEMS[branch].length,
+      `${column.label} 지장간 개수 불일치`,
+    );
+  }
+
+  // 5-6. 대운수 — 첫 대운 소수점 버림·최소 1.0, 시작 연도 = 출생연도 + 대운수 - 1
+  const expectedLabel = Math.max(1, Math.floor(dw.startAgeExact * 10) / 10).toFixed(1);
+  expect(dw.startAgeLabel === expectedLabel, `대운수 표기 ${dw.startAgeLabel} (기대 ${expectedLabel})`);
+  expect(dw.startAge === Math.max(1, Math.round(dw.startAgeExact)), '대운수 반올림값 불일치');
+  expect(dw.items.length === 10, `대운 개수 ${dw.items.length} (기대 10)`);
+  expect(
+    dw.items[0].startYear === hit.solar.year + dw.startAge - 1,
+    `1대운 시작연도 ${dw.items[0].startYear}`,
+  );
+  expect(
+    dw.items[9].endYear - dw.items[0].startYear === 99,
+    `대운 전체 기간 ${dw.items[0].startYear}~${dw.items[9].endYear}`,
+  );
+  dw.items.forEach((item, index) => {
+    expect(item.index === index + 1, `${item.index}대운 순번 불일치`);
+    expect(item.ganji >= 0, `${item.index}대운 간지 생성 실패`);
+    expect(
+      item.index === 1
+        ? item.startAgeLabel === dw.startAgeLabel
+        : item.startAgeLabel === String(item.startAge),
+      `${item.index}대운 나이 표기 ${item.startAgeLabel}`,
+    );
+    expect(item.endYear === item.startYear + 9, `${item.index}대운 10년 아님`);
+    expect(item.years.length === 10, `${item.index}대운 세운 ${item.years.length}개`);
+    item.years.forEach((year, offset) => {
+      expect(year.year === item.startYear + offset, `세운 연도 ${year.year} 순서 불일치`);
+      expect(year.ganji === yearGanji(year.year), `세운 간지 ${year.year}`);
+      expect(year.age === year.year - hit.solar.year + 1, `세운 나이 ${year.year}`);
+      expect(year.isCurrent === (year.year === nowYear), `세운 현재 표시 ${year.year}`);
+    });
+    expect(
+      item.isCurrent === (nowYear >= item.startYear && nowYear <= item.endYear),
+      `${item.index}대운 현재 표시가 연도 범위와 다르다`,
+    );
+  });
+  const currentCount = dw.items.filter((item) => item.isCurrent).length;
+  expect(currentCount <= 1, `현재 대운 ${currentCount}개`);
+
+  // 5-7. 순행·역행 — 양년(경오) 남자 순행, 여자 역행
+  expect(buildManse(hit, '남', nowYear).daewoon.forward, '양년 남자가 순행이 아니다');
+  expect(!buildManse(hit, '여', nowYear).daewoon.forward, '양년 여자가 역행이 아니다');
+
+  // 5-8. 시간 모름 — 시주 열은 비우고 어떤 값도 만들지 않는다
+  const unknown = buildManse(
+    {
+      ...hit,
+      hourBranch: null,
+      hourGanji: null,
+      pillars: { ...hit.pillars, hour: null },
+    },
+    '여',
+    nowYear,
+  );
+  const hourColumn = unknown.columns[0];
+  expect(hourColumn.ganji === null, '시간 모름 시주 간지가 비어 있지 않다');
+  expect(
+    hourColumn.stem === null &&
+      hourColumn.branch === null &&
+      hourColumn.stemGod === null &&
+      hourColumn.branchGod === null &&
+      hourColumn.bong === null &&
+      hourColumn.geo === null &&
+      hourColumn.hidden.length === 0,
+    '시간 모름인데 시주 값이 계산되었다',
+  );
+  expect(unknown.daewoon.items.length === 10, '시간 모름일 때 대운 개수');
+
+  // 5-9. 표 내용 출력 (눈으로 대조용)
+  console.log(
+    `[만세력] ${hit.solar.year}-${hit.solar.month}-${hit.solar.day} ${hit.hourBranch === null ? '시 모름' : `${BRANCHES[hit.hourBranch]}시`} · 대운수 ${dw.startAgeLabel}세 (${dw.diffDays}일 ÷ 3 = ${dw.startAgeExact.toFixed(2)}) ${dw.direction}`,
+  );
+  console.log(
+    `  ${manse.columns
+      .map((column) =>
+        column.ganji === null
+          ? `${column.label} —`
+          : `${column.label} ${STEMS[column.ganji % 10]}${BRANCHES[column.ganji % 12]}(${column.stemGod}/${column.branchGod} 봉${column.bong} 거${column.geo} 지장간 ${column.hidden
+              .map((hidden) => `${STEMS[hidden.stem]}${hidden.god}`)
+              .join(' ')})`,
+      )
+      .join(' | ')}`,
+  );
+  console.log(
+    `  대운 ${dw.items
+      .slice(0, 4)
+      .map((item) => `${item.startAgeLabel}세 ${STEMS[item.ganji % 10]}${BRANCHES[item.ganji % 12]} ${item.startYear}~${item.endYear}`)
+      .join(' / ')}`,
+  );
+  const currentDaewoon = dw.items.find((item) => item.isCurrent);
+  if (currentDaewoon) {
+    console.log(
+      `  현재 대운 ${currentDaewoon.index}대운 ${currentDaewoon.startAgeLabel}세 ${currentDaewoon.startYear}~${currentDaewoon.endYear} · ${nowYear}년 세운 ${STEMS[yearGanji(nowYear) % 10]}${BRANCHES[yearGanji(nowYear) % 12]}`,
+    );
+  }
+}
+
+console.log(`[만세력] 지장간·12운성·십성·대운·세운·시간모름 확인, 불일치 ${manseErrors.length}건`);
+for (const line of manseErrors.slice(0, 20)) console.log(' ', line);
+
 if (
   mismatches.length > 0 ||
   boundaryErrors.length > 0 ||
   godErrors.length > 0 ||
   rangeErrors.length > 0 ||
   bad.length > 0 ||
+  manseErrors.length > 0 ||
   !lunarOk ||
   maxDiffMs > 120_000
 ) {

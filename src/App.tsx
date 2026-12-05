@@ -414,11 +414,12 @@ export default function App() {
             </div>
           ) : (
             <div className="mt-3 space-y-2.5">
-              {hits.map((hit) => (
+              {hits.map((hit, index) => (
                 <ResultCard
                   key={`${hit.solar.year}-${hit.solar.month}-${hit.solar.day}-${hit.hourBranch ?? 'any'}`}
                   hit={hit}
                   gender={gender}
+                  defaultManseOpen={index === 0}
                 />
               ))}
             </div>
