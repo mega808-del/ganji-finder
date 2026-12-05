@@ -25,6 +25,11 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,json,woff2}'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
+        // 새 배포판이 오면 기다리지 않고 바로 활성화한다.
+        // 이 두 옵션이 없으면 새 Service Worker 가 waiting 에 머물러
+        // 기기에 옛 번들이 계속 서비스된다(새로고침해도 그대로).
+        skipWaiting: true,
+        clientsClaim: true,
       },
       devOptions: { enabled: false },
     }),
